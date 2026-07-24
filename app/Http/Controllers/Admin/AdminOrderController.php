@@ -10,6 +10,11 @@ use Illuminate\Support\Facades\Log;
 
 class AdminOrderController extends Controller
 {
+    public function __construct(
+        private \App\Services\InventoryService $inventory
+    ) {
+    }
+
     public function index(Request $request)
     {
         $query = Order::with(['items', 'user'])->orderByDesc('created_at');
@@ -67,7 +72,13 @@ class AdminOrderController extends Controller
         ]);
 
         $order = Order::findOrFail($id);
+        $previousStatus = $order->status;
+
         $order->update(['status' => $validated['status']]);
+
+        if ($validated['status'] === 'cancelled' && $previousStatus !== 'cancelled') {
+            $this->inventory->restockForOrder($order);
+        }
 
         return response()->json($order->fresh());
     }

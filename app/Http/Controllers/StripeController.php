@@ -23,8 +23,9 @@ use Stripe\Webhook;
 
 class StripeController extends Controller
 {
-    public function __construct()
-    {
+    public function __construct(
+        private \App\Services\InventoryService $inventory
+    ) {
         Stripe::setApiKey(config('services.stripe.secret'));
     }
 
@@ -256,19 +257,13 @@ class StripeController extends Controller
                 ], 404);
             }
 
-            if ($session->payment_status === 'paid' && $order->payment_status !== 'paid') {
-                $order->update([
-                    'status' => 'paid',
-                    'payment_status' => 'paid',
-                    'payment_intent' => $session->payment_intent,
-                ]);
-
-                $this->notifyOrderPaid($order);
+            if ($session->payment_status === 'paid') {
+                $this->markOrderAsPaid($order, $session->payment_intent);
             }
 
             return response()->json([
                 'success' => true,
-                'order' => $order->load('items'),
+                'order' => $order->fresh()->load('items'),
             ]);
 
         } catch (ApiErrorException $e) {
@@ -317,14 +312,38 @@ class StripeController extends Controller
         $order = Order::where('stripe_session_id', $session->id)->first();
         if (!$order) return;
 
-        if ($order->payment_status !== 'paid') {
-            $order->update([
-                'status' => 'paid',
+        $this->markOrderAsPaid($order, $session->payment_intent ?? null);
+    }
+
+    /**
+     * Marca una orden como pagada y descuenta el stock de forma idempotente.
+     *
+     * Este método puede ser invocado casi simultáneamente por el webhook de
+     * Stripe y por confirmPayment (página de éxito del frontend). El bloqueo de
+     * fila (lockForUpdate) dentro de la transacción garantiza que la transición
+     * a "paid" —y por tanto el descuento de stock— ocurra una sola vez.
+     */
+    private function markOrderAsPaid(Order $order, ?string $paymentIntent = null): void
+    {
+        $justPaid = DB::transaction(function () use ($order, $paymentIntent) {
+            $locked = Order::where('id', $order->id)->lockForUpdate()->first();
+
+            if (!$locked || $locked->payment_status === 'paid') {
+                return false;
+            }
+
+            $locked->update([
+                'status'         => 'paid',
                 'payment_status' => 'paid',
-                'payment_intent' => $session->payment_intent ?? null,
+                'payment_intent' => $paymentIntent ?? $locked->payment_intent,
             ]);
 
-            $this->notifyOrderPaid($order);
+            return true;
+        });
+
+        if ($justPaid) {
+            $this->inventory->deductForOrder($order);
+            $this->notifyOrderPaid($order->fresh());
         }
     }
 

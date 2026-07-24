@@ -14,8 +14,9 @@ use Illuminate\Support\Facades\Log;
 
 class OrderController extends Controller
 {
-    public function __construct()
-    {
+    public function __construct(
+        private \App\Services\InventoryService $inventory
+    ) {
         Stripe::setApiKey(config('services.stripe.secret'));
     }
 /* //TODOO
@@ -259,6 +260,8 @@ class OrderController extends Controller
             'status' => 'cancelled',
             'payment_status' => 'cancelled'
         ]);
+
+        $this->inventory->restockForOrder($order);
 
         $order->user->notify(new OrderStatusNotification($order));
 

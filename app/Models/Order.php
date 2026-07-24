@@ -18,6 +18,7 @@ class Order extends Model
         'user_id',
         'status',
         'payment_status',
+        'stock_deducted',
         'stripe_session_id',
         'payment_intent',
         'tracking_number',
@@ -30,6 +31,7 @@ class Order extends Model
 
     protected $casts = [
         'total' => 'decimal:2',
+        'stock_deducted' => 'boolean',
         'shipping_info' => 'array',
         'shipping_method' => 'array',
         'shipped_at' => 'datetime',
