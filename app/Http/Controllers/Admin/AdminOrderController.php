@@ -15,22 +15,43 @@ class AdminOrderController extends Controller
     ) {
     }
 
-    public function index(Request $request)
-    {
-        $query = Order::with(['items', 'user'])->orderByDesc('created_at');
+   public function index(Request $request)
+{
+    $validated = $request->validate([
+        'page'     => ['nullable', 'integer', 'min:1'],
+        'per_page' => ['nullable', 'integer', 'min:1', 'max:200'],
+        'status'   => ['nullable', 'string', 'in:pending,processing,paid,shipped,delivered,cancelled,failed'],
+        'search'   => ['nullable', 'string', 'max:100'],
+    ]);
 
-        if ($status = $request->input('status')) {
-            $query->where('status', $status);
-        }
-        if ($search = $request->input('search')) {
-            $query->where(function ($q) use ($search) {
-                $q->where('order_number', 'like', "%{$search}%")
-                  ->orWhere('id', $search);
-            });
-        }
+    // Límite duro: nunca confiar en el cliente
+    $perPage = (int) ($validated['per_page'] ?? 25);
 
-        return response()->json($query->paginate($request->input('per_page', 25)));
+    $query = Order::query()
+        ->withCount('items')          // ← no cargamos los items del pedido en el listado
+        ->with(['user:id,email'])     // ← solo las columnas necesarias
+        ->orderByDesc('created_at')
+        ->orderByDesc('id');          // desempate estable → sin pedidos duplicados/saltados entre páginas
+
+    if (!empty($validated['status'])) {
+        $query->where('status', $validated['status']);
     }
+
+    if (!empty($validated['search'])) {
+        $raw  = $validated['search'];
+        // Escapar comodines LIKE (% y _) para evitar escaneos de tabla completos
+        $term = str_replace(['\\', '%', '_'], ['\\\\', '\%', '\_'], $raw);
+
+        $query->where(function ($q) use ($term, $raw) {
+            $q->where('order_number', 'like', "%{$term}%");
+            if (\Illuminate\Support\Str::isUuid($raw)) {
+                $q->orWhere('id', $raw);
+            }
+        });
+    }
+
+    return response()->json($query->paginate($perPage)->withQueryString());
+}
 
     public function show(string $id)
     {
