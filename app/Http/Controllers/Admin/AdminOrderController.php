@@ -7,51 +7,58 @@ use App\Models\Order;
 use App\Notifications\OrderShipped;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 class AdminOrderController extends Controller
 {
-    public function __construct(
-        private \App\Services\InventoryService $inventory
-    ) {
+    public function index(Request $request)
+    {
+        $validated = $request->validate([
+            'page'     => ['nullable', 'integer', 'min:1'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:200'],
+            'status'   => ['nullable', 'string', 'in:pending,processing,paid,shipped,delivered,cancelled,failed'],
+            'variant'  => ['nullable', 'string', 'in:painted,unpainted'],
+            'search'   => ['nullable', 'string', 'max:100'],
+        ]);
+
+        // Tope duro de per_page: nunca confiar en el cliente.
+        $perPage = (int) ($validated['per_page'] ?? 25);
+
+        $query = Order::query()
+            ->with([
+                'user:id,email',
+                // Solo las columnas necesarias para el resumen. order_id es
+                // obligatorio o Eloquent no puede asociar la línea al pedido.
+                'items:id,order_id,product_name,variant,quantity',
+            ])
+            ->orderByDesc('created_at')
+            ->orderByDesc('id'); // desempate estable entre páginas
+
+        if (!empty($validated['status'])) {
+            $query->where('status', $validated['status']);
+        }
+
+        if (!empty($validated['variant'])) {
+            $query->whereHas('items', function ($q) use ($validated) {
+                $q->where('variant', $validated['variant']);
+            });
+        }
+
+        if (!empty($validated['search'])) {
+            $raw = $validated['search'];
+            // Escapar comodines LIKE para no forzar escaneos de tabla completos.
+            $term = str_replace(['\\', '%', '_'], ['\\\\', '\%', '\_'], $raw);
+
+            $query->where(function ($q) use ($term, $raw) {
+                $q->where('order_number', 'like', "%{$term}%");
+                if (Str::isUuid($raw)) {
+                    $q->orWhere('id', $raw);
+                }
+            });
+        }
+
+        return response()->json($query->paginate($perPage)->withQueryString());
     }
-
-   public function index(Request $request)
-{
-    $validated = $request->validate([
-        'page'     => ['nullable', 'integer', 'min:1'],
-        'per_page' => ['nullable', 'integer', 'min:1', 'max:200'],
-        'status'   => ['nullable', 'string', 'in:pending,processing,paid,shipped,delivered,cancelled,failed'],
-        'search'   => ['nullable', 'string', 'max:100'],
-    ]);
-
-    // Límite duro: nunca confiar en el cliente
-    $perPage = (int) ($validated['per_page'] ?? 25);
-
-    $query = Order::query()
-        ->withCount('items')          // ← no cargamos los items del pedido en el listado
-        ->with(['user:id,email'])     // ← solo las columnas necesarias
-        ->orderByDesc('created_at')
-        ->orderByDesc('id');          // desempate estable → sin pedidos duplicados/saltados entre páginas
-
-    if (!empty($validated['status'])) {
-        $query->where('status', $validated['status']);
-    }
-
-    if (!empty($validated['search'])) {
-        $raw  = $validated['search'];
-        // Escapar comodines LIKE (% y _) para evitar escaneos de tabla completos
-        $term = str_replace(['\\', '%', '_'], ['\\\\', '\%', '\_'], $raw);
-
-        $query->where(function ($q) use ($term, $raw) {
-            $q->where('order_number', 'like', "%{$term}%");
-            if (\Illuminate\Support\Str::isUuid($raw)) {
-                $q->orWhere('id', $raw);
-            }
-        });
-    }
-
-    return response()->json($query->paginate($perPage)->withQueryString());
-}
 
     public function show(string $id)
     {
@@ -89,17 +96,11 @@ class AdminOrderController extends Controller
     public function updateStatus(Request $request, string $id)
     {
         $validated = $request->validate([
-            'status' => 'required|in:pending,paid,shipped,delivered,cancelled',
+            'status' => 'required|in:pending,processing,paid,shipped,delivered,cancelled',
         ]);
 
         $order = Order::findOrFail($id);
-        $previousStatus = $order->status;
-
         $order->update(['status' => $validated['status']]);
-
-        if ($validated['status'] === 'cancelled' && $previousStatus !== 'cancelled') {
-            $this->inventory->restockForOrder($order);
-        }
 
         return response()->json($order->fresh());
     }
