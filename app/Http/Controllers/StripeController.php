@@ -47,7 +47,7 @@ class StripeController extends Controller
             'items' => 'required|array|min:1',
             'items.*.product_id' => 'required|exists:products,id',
             'items.*.quantity' => 'required|integer|min:1',
-            'items.*.variant' => 'nullable|in:painted,unpainted',
+            'items.*.variant' => ['required', 'in:painted,unpainted'],
 
             'discount_code' => 'nullable|string|max:30',
         ]);
@@ -80,11 +80,11 @@ class StripeController extends Controller
                 return response()->json(['error' => "Stock insuficiente para {$product->name}"], 422);
             }
 
-            $variant = $item['variant'] ?? 'painted';
+            $variant = $item['variant'];
             try {
                 $price = $product->priceForVariant($variant);
             } catch (\InvalidArgumentException $e) {
-                return response()->json(['error' => $e->getMessage()], 422);
+                return response()->json(['error' => "{$product->name}: {$e->getMessage()}"], 422);
             }
 
             $resolvedItems[] = compact('product', 'variant', 'price') + ['quantity' => $item['quantity']];
@@ -120,8 +120,14 @@ class StripeController extends Controller
         // 5) Crear orden + sesión Stripe en transacción
         try {
             return DB::transaction(function () use (
-                $user, $validated, $resolvedItems, $shippingPrice, $total,
-                $discount, $discountAmount, $stripeCouponId
+                $user,
+                $validated,
+                $resolvedItems,
+                $shippingPrice,
+                $total,
+                $discount,
+                $discountAmount,
+                $stripeCouponId
             ) {
                 $order = Order::create([
                     'user_id'         => $user->id,
@@ -265,7 +271,6 @@ class StripeController extends Controller
                 'success' => true,
                 'order' => $order->fresh()->load('items'),
             ]);
-
         } catch (ApiErrorException $e) {
             Log::error('Stripe confirmation error: ' . $e->getMessage());
             return response()->json([
@@ -395,7 +400,6 @@ class StripeController extends Controller
                 'session' => $session,
                 'payment_status' => $session->payment_status,
             ]);
-
         } catch (ApiErrorException $e) {
             Log::error('Error retrieving session: ' . $e->getMessage());
             return response()->json([
