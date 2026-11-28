@@ -23,7 +23,9 @@ class Product extends Model
         'youtube_url',
         'unpainted_price',
         'stock',
-
+        'status',
+        'featured',
+        'sku',
     ];
 
     protected $casts = [

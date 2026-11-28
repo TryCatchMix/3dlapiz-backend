@@ -6,6 +6,7 @@ use App\Http\Controllers\ProductController;
 use App\Models\Product;
 use App\Models\ProductImage;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -52,19 +53,20 @@ private const YOUTUBE_URL_REGEX =
         $validated['status'] = $validated['status'] ?? 'active';
         $validated['featured'] = $validated['featured'] ?? false;
 
-        $product = Product::create($validated);
+        $product = Product::create(Arr::except($validated, ['images']));
 
         if ($request->hasFile('images')) {
     foreach ($request->file('images') as $image) {
 
-        $filename = time() . '_' . $image->getClientOriginalName();
+        $extension = $image->guessExtension() ?: 'bin';
+        $filename = Str::uuid()->toString() . '.' . $extension;
 
         // Ruta física: public/images/3d_figures
         $destination = public_path('images/3d_figures');
 
         // Crear dir si no existe
         if (!file_exists($destination)) {
-            mkdir($destination, 0777, true);
+            mkdir($destination, 0755, true);
         }
 
         // Mover archivo
@@ -96,10 +98,6 @@ private const YOUTUBE_URL_REGEX =
             'featured' => 'nullable|boolean',
             'status' => 'nullable|in:active,inactive,draft',
             'sku' => 'nullable|string|max:50|unique:products,sku,' . $id,
-            'discount_price' => 'nullable|numeric|min:0',
-            'weight' => 'nullable|numeric|min:0',
-            'dimensions' => 'nullable|string',
-            'metadata' => 'nullable|json',
         ]);
 
         $product->update($validated);
@@ -138,11 +136,12 @@ public function manageImages(Request $request, $id)
     if ($request->hasFile('images')) {
         $destination = public_path('images/3d_figures');
         if (!file_exists($destination)) {
-            mkdir($destination, 0775, true);
+            mkdir($destination, 0755, true);
         }
 
         foreach ($request->file('images') as $image) {
-            $filename = time() . '_' . strtolower($image->getClientOriginalName());
+            $extension = $image->guessExtension() ?: 'bin';
+            $filename = Str::uuid()->toString() . '.' . $extension;
             $image->move($destination, $filename);
 
             ProductImage::create([

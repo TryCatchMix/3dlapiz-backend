@@ -27,10 +27,13 @@ class Order extends Model
         'total',
         'shipping_info',
         'shipping_method',
+        'discount_code',
+        'discount_amount',
     ];
 
     protected $casts = [
         'total' => 'decimal:2',
+        'discount_amount' => 'decimal:2',
         'stock_deducted' => 'boolean',
         'shipping_info' => 'array',
         'shipping_method' => 'array',

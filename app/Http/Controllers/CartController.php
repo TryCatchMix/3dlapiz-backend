@@ -9,7 +9,6 @@ use App\Services\DiscountService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Str;
 use Exception;
 
 class CartController extends Controller
@@ -58,11 +57,15 @@ class CartController extends Controller
                 'user_id' => Auth::id(),
                 'status'  => 'active'
             ], [
-                'id' => Str::uuid(),
                 'total_amount' => 0
             ]);
 
             $product = Product::findOrFail($request->product_id);
+
+            if ($product->status !== 'active') {
+                DB::rollBack();
+                return response()->json(['error' => 'Producto no disponible'], 422);
+            }
 
             // Seguridad: precio calculado en backend, nunca confiar en input
             try {
@@ -92,7 +95,6 @@ class CartController extends Controller
                     return response()->json(['error' => 'No hay suficiente stock disponible'], 422);
                 }
                 $cartItem = new CartItem([
-                    'id' => Str::uuid(),
                     'product_id' => $product->id,
                     'quantity'   => $request->quantity,
                     'variant'    => $variant,
@@ -253,7 +255,6 @@ class CartController extends Controller
                 'user_id' => Auth::id(),
                 'status'  => 'active'
             ], [
-                'id' => Str::uuid(),
                 'total_amount' => 0
             ]);
 
@@ -265,6 +266,10 @@ class CartController extends Controller
                 $product = Product::findOrFail($item['product_id']);
                 $variant = $item['variant'] ?? 'painted';
 
+                if ($product->status !== 'active') {
+                    continue;
+                }
+
                 try {
                     $price = $product->priceForVariant($variant);
                 } catch (\InvalidArgumentException $e) {
@@ -275,7 +280,6 @@ class CartController extends Controller
                 if ($quantity < 1) continue;
 
                 $cartItem = new CartItem([
-                    'id'         => Str::uuid(),
                     'product_id' => $product->id,
                     'quantity'   => $quantity,
                     'variant'    => $variant,

@@ -76,6 +76,9 @@ class StripeController extends Controller
             if (!$product) {
                 return response()->json(['error' => "Producto no encontrado: {$item['product_id']}"], 422);
             }
+            if ($product->status !== 'active') {
+                return response()->json(['error' => "Producto no disponible: {$product->name}"], 422);
+            }
             if ($product->stock < $item['quantity']) {
                 return response()->json(['error' => "Stock insuficiente para {$product->name}"], 422);
             }
@@ -263,7 +266,14 @@ class StripeController extends Controller
                 ], 404);
             }
 
-            if ($session->payment_status === 'paid') {
+            if ($order->user_id !== $request->user()->id) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'No autorizado',
+                ], 403);
+            }
+
+            if ($this->sessionIsSettled($session, $order)) {
                 $this->markOrderAsPaid($order, $session->payment_intent);
             }
 
@@ -285,6 +295,11 @@ class StripeController extends Controller
         $payload = $request->getContent();
         $sigHeader = $request->header('Stripe-Signature');
         $endpointSecret = config('services.stripe.webhook_secret');
+
+        if (empty($endpointSecret)) {
+            Log::critical('STRIPE_WEBHOOK_SECRET no configurado: webhook rechazado.');
+            return response()->json(['error' => 'Webhook not configured'], 500);
+        }
 
         try {
             $event = Webhook::constructEvent($payload, $sigHeader, $endpointSecret);
@@ -317,7 +332,30 @@ class StripeController extends Controller
         $order = Order::where('stripe_session_id', $session->id)->first();
         if (!$order) return;
 
+        if (!$this->sessionIsSettled($session, $order)) {
+            return;
+        }
+
         $this->markOrderAsPaid($order, $session->payment_intent ?? null);
+    }
+
+    private function sessionIsSettled($session, Order $order): bool
+    {
+        $paid = ($session->payment_status ?? null) === 'paid';
+        $currencyOk = strtolower((string) ($session->currency ?? 'eur')) === 'eur';
+        $liveOk = app()->isProduction() ? ((bool) ($session->livemode ?? false)) : true;
+
+        if (!$paid || !$currencyOk || !$liveOk) {
+            Log::warning('Sesión de Stripe rechazada en la conciliación', [
+                'order_id'       => $order->id,
+                'payment_status' => $session->payment_status ?? null,
+                'currency'       => $session->currency ?? null,
+                'livemode'       => $session->livemode ?? null,
+            ]);
+            return false;
+        }
+
+        return true;
     }
 
     /**
