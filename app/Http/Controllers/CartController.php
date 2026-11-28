@@ -369,7 +369,7 @@ class CartController extends Controller
         try {
             $discount = $service->validate(
                 $validated['code'],
-                $request->user()->id,
+                $request->user('sanctum')?->id,
                 (float) $validated['subtotal']
             );
 

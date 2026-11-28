@@ -9,13 +9,12 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Laravel\Sanctum\Sanctum;
-use Stripe\ApiRequestor;
-use Stripe\HttpClient\ClientInterface;
+use Tests\Concerns\FakesStripe;
 use Tests\TestCase;
 
 class StripePaymentSecurityTest extends TestCase
 {
-    use RefreshDatabase;
+    use RefreshDatabase, FakesStripe;
 
     private const WEBHOOK_SECRET = 'whsec_test_secret';
 
@@ -28,7 +27,7 @@ class StripePaymentSecurityTest extends TestCase
 
     protected function tearDown(): void
     {
-        ApiRequestor::setHttpClient(null);
+        $this->tearDownFakesStripe();
         parent::tearDown();
     }
 
@@ -55,25 +54,6 @@ class StripePaymentSecurityTest extends TestCase
         ]);
 
         return [$order, $product];
-    }
-
-    private function fakeStripeSession(array $session): void
-    {
-        $body = json_encode(array_merge([
-            'object'         => 'checkout.session',
-            'payment_intent' => 'pi_test_123',
-            'currency'       => 'eur',
-            'livemode'       => false,
-        ], $session));
-
-        ApiRequestor::setHttpClient(new class($body) implements ClientInterface {
-            public function __construct(private string $body) {}
-
-            public function request($method, $absUrl, $headers, $params, $hasFile, $apiMode = 'v1', $maxNetworkRetries = null)
-            {
-                return [$this->body, 200, []];
-            }
-        });
     }
 
     private function postSignedWebhook(array $event, string $secret = self::WEBHOOK_SECRET)

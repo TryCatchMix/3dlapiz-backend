@@ -26,6 +26,9 @@
                         <tr>
                             <td style="padding:14px 16px; border-bottom:1px solid #f3f4f6; color:#111827; font-size:14px;">
                                 <strong style="font-weight:600;">{{ $item->product_name }}</strong><br>
+                                @if($item->variantLabel())
+                                    <span style="display:inline-block; margin:2px 0; padding:1px 8px; border-radius:9999px; font-size:12px; font-weight:600; {{ $item->variant === 'unpainted' ? 'background-color:#e5e7eb; color:#374151;' : 'background-color:#dcfce7; color:#15803d;' }}">{{ $item->variantLabel() }}</span><br>
+                                @endif
                                 <span style="color:#9ca3af; font-size:13px;">Cantidad: {{ $item->quantity }}</span>
                             </td>
                             <td align="right" style="padding:14px 16px; border-bottom:1px solid #f3f4f6; color:#111827; font-size:14px; font-weight:600; white-space:nowrap;">
@@ -51,7 +54,10 @@
                     <p style="margin:0; color:#374151; font-size:14px; line-height:22px;">
                         {{ $shipping['fullName'] ?? '' }}<br>
                         {{ $shipping['address'] ?? '' }}<br>
-                        {{ $shipping['postal_code'] ?? '' }} {{ $shipping['city'] ?? '' }}{{ !empty($shipping['country_code']) ? ' (' . $shipping['country_code'] . ')' : '' }}
+                        @if(!empty($shipping['address2']))
+                            {{ $shipping['address2'] }}<br>
+                        @endif
+                        {{ $shipping['postalCode'] ?? '' }} {{ $shipping['city'] ?? '' }}{{ !empty($shipping['province']) ? ', ' . $shipping['province'] : '' }}{{ !empty($shipping['country_code']) ? ' (' . $shipping['country_code'] . ')' : '' }}
                     </p>
                 </td>
             </tr>

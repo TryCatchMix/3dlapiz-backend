@@ -26,6 +26,21 @@ class OrderItem extends Model
         'price' => 'decimal:2',
     ];
 
+    public const VARIANT_LABELS = [
+        'painted'   => 'Pintada a mano',
+        'unpainted' => 'Sin pintar',
+    ];
+
+    public static function labelForVariant(?string $variant): ?string
+    {
+        return self::VARIANT_LABELS[$variant] ?? null;
+    }
+
+    public function variantLabel(): ?string
+    {
+        return self::labelForVariant($this->variant);
+    }
+
     /**
      * Relación con el pedido
      */

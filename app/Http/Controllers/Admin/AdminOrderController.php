@@ -83,9 +83,7 @@ class AdminOrderController extends Controller
         ]);
 
         try {
-            if ($order->user) {
-                $order->user->notify(new OrderShipped($order));
-            }
+            $order->notifyCustomer(new OrderShipped($order));
         } catch (\Throwable $e) {
             Log::error('Error enviando notificación de envío: ' . $e->getMessage(), ['order_id' => $order->id]);
         }

@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\CountriesController;
 use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CartController;
+use App\Http\Controllers\GuestOrderController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\ProductImageController;
@@ -66,7 +67,19 @@ Route::middleware('throttle:public-api')->group(function () {
 
     // Envíos (cálculo público)
     Route::get('/shipping/calculate', [ShippingController::class, 'calculate']);
+
+    Route::get('/guest-orders/{order}', [GuestOrderController::class, 'show'])
+        ->middleware('signed:relative')
+        ->name('guest-orders.show');
 });
+
+// Checkout — abierto a invitados; si hay token Sanctum se asocia al usuario
+Route::post('/stripe/checkout', [StripeController::class, 'createCheckoutSession'])
+    ->middleware('throttle:checkout');
+Route::post('/stripe/confirm-payment', [StripeController::class, 'confirmPayment'])
+    ->middleware('throttle:checkout-confirm');
+Route::post('/discounts/validate', [CartController::class, 'validateCode'])
+    ->middleware('throttle:discount-validate');
 
 
 /*
@@ -120,16 +133,6 @@ Route::middleware(['auth:sanctum', 'throttle:user-api'])->group(function () {
         Route::post('/{order}/cancel', [OrderController::class, 'cancelOrder']);
     });
 
-    // Códigos de descuento — throttle propio contra brute force
-    Route::post('/discounts/validate', [CartController::class, 'validateCode'])
-        ->withoutMiddleware('throttle:user-api')
-        ->middleware('throttle:discount-validate');
-
-    // Stripe (checkout autenticado)
-    Route::prefix('stripe')->group(function () {
-        Route::post('/checkout', [StripeController::class, 'createCheckoutSession']);
-        Route::post('/confirm-payment', [StripeController::class, 'confirmPayment']);
-    });
 });
 
 

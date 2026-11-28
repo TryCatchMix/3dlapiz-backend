@@ -39,7 +39,9 @@ class StripeController extends Controller
             'shipping_info.fullName' => 'required|string|max:120',
             'shipping_info.email' => 'required|email',
             'shipping_info.address' => 'required|string|max:255',
+            'shipping_info.address2' => 'nullable|string|max:120',
             'shipping_info.city' => 'required|string|max:100',
+            'shipping_info.province' => 'required|string|max:100',
             'shipping_info.postalCode' => 'required|string|max:20',
             'shipping_info.country_code' => ['required', 'string', 'size:2', 'regex:/^[A-Za-z]{2}$/'],
             'shipping_info.phone' => ['required', 'string', 'max:30', 'regex:/^\+?[\d\s\-().]{7,20}$/'],
@@ -50,12 +52,16 @@ class StripeController extends Controller
             'items.*.variant' => ['required', 'in:painted,unpainted'],
 
             'discount_code' => 'nullable|string|max:30',
+            'notes' => 'nullable|string|max:500',
+            'terms_accepted' => 'accepted',
         ]);
 
         // Normalizar teléfono (quita espacios, guiones, paréntesis, etc.)
         $validated['shipping_info']['phone'] = self::normalizePhone($validated['shipping_info']['phone']);
+        $validated['shipping_info']['email'] = strtolower(trim($validated['shipping_info']['email']));
 
-        $user = $request->user();
+        $user = $request->user('sanctum');
+        $guestEmail = $user ? null : $validated['shipping_info']['email'];
 
         // 1) Precio de envío recalculado en backend
         try {
@@ -103,8 +109,9 @@ class StripeController extends Controller
             try {
                 $discount = $discountService->validate(
                     $validated['discount_code'],
-                    $user->id,
-                    $subtotal
+                    $user?->id,
+                    $subtotal,
+                    $guestEmail
                 );
                 $discountAmount = $discountService->amountFor($discount, $subtotal);
                 $stripeCouponId = $discountService->getOrCreateStripeCoupon($discount);
@@ -124,6 +131,7 @@ class StripeController extends Controller
         try {
             return DB::transaction(function () use (
                 $user,
+                $guestEmail,
                 $validated,
                 $resolvedItems,
                 $shippingPrice,
@@ -133,7 +141,8 @@ class StripeController extends Controller
                 $stripeCouponId
             ) {
                 $order = Order::create([
-                    'user_id'         => $user->id,
+                    'user_id'         => $user?->id,
+                    'guest_email'     => $guestEmail,
                     'status'          => 'pending',
                     'payment_status'  => 'pending',
                     'total'           => $total,
@@ -144,12 +153,15 @@ class StripeController extends Controller
                     ],
                     'discount_code'   => $discount?->code,
                     'discount_amount' => $discountAmount,
+                    'notes'           => $validated['notes'] ?? null,
+                    'terms_accepted_at' => now(),
                 ]);
 
                 // Registrar el uso del código en BD
                 if ($discount) {
                     $discount->uses()->create([
-                        'user_id'           => $user->id,
+                        'user_id'           => $user?->id,
+                        'email'             => $user ? strtolower($user->email) : $guestEmail,
                         'order_id'          => $order->id,
                         'amount_discounted' => $discountAmount,
                         'used_at'           => now(),
@@ -178,7 +190,7 @@ class StripeController extends Controller
                         'price_data' => [
                             'currency' => 'eur',
                             'product_data' => [
-                                'name' => $product->name . ($r['variant'] === 'unpainted' ? ' (sin pintar)' : ''),
+                                'name' => $product->name . ' (' . OrderItem::labelForVariant($r['variant']) . ')',
                             ],
                             'unit_amount' => (int) round($r['price'] * 100),
                         ],
@@ -204,14 +216,16 @@ class StripeController extends Controller
                     'mode'                 => 'payment',
                     'success_url'          => rtrim(config('app.frontend_url'), '/') . '/order-success?session_id={CHECKOUT_SESSION_ID}',
                     'cancel_url'           => rtrim(config('app.frontend_url'), '/') . '/cart',
-                    'customer_email'       => $user->email,
+                    'customer_email'       => $user?->email ?? $guestEmail,
                     'payment_intent_data'  => [
                         'shipping' => [
                             'name' => $validated['shipping_info']['fullName'],
                             'phone' => $validated['shipping_info']['phone'],
                             'address' => [
                                 'line1'       => $validated['shipping_info']['address'],
+                                'line2'       => $validated['shipping_info']['address2'] ?? null,
                                 'city'        => $validated['shipping_info']['city'],
+                                'state'       => $validated['shipping_info']['province'],
                                 'postal_code' => $validated['shipping_info']['postalCode'],
                                 'country'     => strtoupper($validated['shipping_info']['country_code']),
                             ],
@@ -230,7 +244,13 @@ class StripeController extends Controller
 
                 $order->update(['stripe_session_id' => $session->id]);
 
-                return response()->json(['session_id' => $session->id]);
+                $response = ['session_id' => $session->id];
+
+                if ($order->isGuest()) {
+                    $response['guest_token'] = $order->issueGuestToken();
+                }
+
+                return response()->json($response);
             });
         } catch (ApiErrorException $e) {
             Log::error('Stripe error: ' . $e->getMessage());
@@ -243,44 +263,33 @@ class StripeController extends Controller
 
     public function confirmPayment(Request $request)
     {
-        $request->validate([
-            'session_id' => 'required|string',
+        $validated = $request->validate([
+            'session_id'  => 'required|string|max:255',
+            'guest_token' => 'nullable|string|max:128',
         ]);
 
+        $order = Order::where('stripe_session_id', $validated['session_id'])->first();
+
+        if (!$order) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Orden no encontrada',
+            ], 404);
+        }
+
+        if (!$this->canAccessOrder($request, $order, $validated['guest_token'] ?? null)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No autorizado',
+            ], 403);
+        }
+
         try {
-            $session = Session::retrieve($request->session_id);
+            $session = Session::retrieve($validated['session_id']);
 
-            if (!$session) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Sesión no encontrada',
-                ], 404);
-            }
-
-            $order = Order::where('stripe_session_id', $session->id)->first();
-
-            if (!$order) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Orden no encontrada',
-                ], 404);
-            }
-
-            if ($order->user_id !== $request->user()->id) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'No autorizado',
-                ], 403);
-            }
-
-            if ($this->sessionIsSettled($session, $order)) {
+            if ($session->id === $order->stripe_session_id && $this->sessionIsSettled($session, $order)) {
                 $this->markOrderAsPaid($order, $session->payment_intent);
             }
-
-            return response()->json([
-                'success' => true,
-                'order' => $order->fresh()->load('items'),
-            ]);
         } catch (ApiErrorException $e) {
             Log::error('Stripe confirmation error: ' . $e->getMessage());
             return response()->json([
@@ -288,6 +297,26 @@ class StripeController extends Controller
                 'message' => 'Error al confirmar el pago',
             ], 500);
         }
+
+        $order = $order->fresh()->load('items');
+        $payload = ['success' => true, 'order' => $order];
+
+        if ($order->isGuest()) {
+            $payload['tracking_url'] = $order->guestTrackingPath();
+        }
+
+        return response()->json($payload);
+    }
+
+    private function canAccessOrder(Request $request, Order $order, ?string $guestToken): bool
+    {
+        if ($order->isGuest()) {
+            return $order->matchesGuestToken($guestToken);
+        }
+
+        $user = $request->user('sanctum');
+
+        return $user !== null && $order->user_id === $user->id;
     }
 
     public function handleWebhook(Request $request)
@@ -408,9 +437,7 @@ class StripeController extends Controller
         try {
             $order->loadMissing(['user', 'items']);
 
-            if ($order->user) {
-                $order->user->notify(new OrderPaidCustomer($order));
-            }
+            $order->notifyCustomer(new OrderPaidCustomer($order));
 
             $adminEmail = config('mail.admin_notification_email')
                 ?? env('ADMIN_NOTIFICATION_EMAIL');

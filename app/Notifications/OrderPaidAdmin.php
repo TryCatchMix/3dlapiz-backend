@@ -29,13 +29,21 @@ class OrderPaidAdmin extends Notification
             ->line("**Pedido:** #{$this->order->order_number}")
             ->line('**Cliente:** ' . ($info['fullName'] ?? '—') . ' (' . ($info['email'] ?? '—') . ')')
             ->line('**Teléfono:** ' . ($info['phone'] ?? '—'))
-            ->line('**Dirección:** ' . ($info['address'] ?? '') . ', ' . ($info['city'] ?? '') . ' ' . ($info['postalCode'] ?? '') . ' — ' . ($info['country_code'] ?? ''))
+            ->line('**Dirección:** ' . implode(', ', array_filter([
+                $info['address'] ?? null,
+                $info['address2'] ?? null,
+                trim(($info['postalCode'] ?? '') . ' ' . ($info['city'] ?? '')),
+                $info['province'] ?? null,
+                $info['country_code'] ?? null,
+            ])))
+            ->line('**Tipo de cliente:** ' . ($this->order->isGuest() ? 'Invitado (sin cuenta)' : 'Registrado'))
             ->line('**Total cobrado:** ' . number_format($this->order->total, 2, ',', '.') . ' €')
+            ->lineIf(!empty($this->order->notes), '**Notas del cliente:** ' . $this->order->notes)
             ->line('---')
             ->line('**Productos:**');
 
         foreach ($items as $it) {
-            $variantTxt = $it->variant === 'unpainted' ? ' (sin pintar)' : '';
+            $variantTxt = $it->variantLabel() ? " ({$it->variantLabel()})" : '';
             $mail->line("• {$it->quantity}× {$it->product_name}{$variantTxt} — " . number_format($it->price, 2, ',', '.') . ' €');
         }
 

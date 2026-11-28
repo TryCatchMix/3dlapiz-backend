@@ -23,13 +23,13 @@ class OrderPaidCustomer extends Notification implements ShouldQueue
     {
         $this->order->loadMissing('items');
 
-        $orderUrl = rtrim(config('app.frontend_url'), '/') . '/orders/' . $this->order->id;
+        $orderUrl = $this->order->customerOrderUrl();
 
         return (new MailMessage)
             ->subject("Has comprado en 3dlapiz · Pedido #{$this->order->order_number}")
             ->view('emails.order-confirmation', [
                 'order' => $this->order,
-                'customerName' => $notifiable->first_name ?? null,
+                'customerName' => $this->order->customerName(),
                 'shipping' => $this->order->shipping_info ?? [],
                 'orderUrl' => $orderUrl,
             ]);

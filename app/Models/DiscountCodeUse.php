@@ -10,7 +10,7 @@ class DiscountCodeUse extends Model
     use HasUuids;
 
     protected $fillable = [
-        'discount_code_id', 'user_id', 'order_id', 'amount_discounted', 'used_at',
+        'discount_code_id', 'user_id', 'email', 'order_id', 'amount_discounted', 'used_at',
     ];
 
     protected $casts = [

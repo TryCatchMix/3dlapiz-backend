@@ -20,7 +20,7 @@ class OrderShipped extends Notification
 
     public function toMail(object $notifiable): MailMessage
     {
-        $url = rtrim(config('app.frontend_url'), '/') . '/orders/' . $this->order->id;
+        $url = $this->order->customerOrderUrl();
 
         return (new MailMessage)
             ->subject("Tu pedido #{$this->order->order_number} ha sido enviado")

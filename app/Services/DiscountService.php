@@ -8,11 +8,7 @@ use Stripe\Stripe;
 
 class DiscountService
 {
-    /**
-     * Valida un código para un usuario dado.
-     * Devuelve el código si es válido, lanza excepción con motivo si no.
-     */
-    public function validate(string $code, string $userId, float $subtotal): DiscountCode
+    public function validate(string $code, ?string $userId, float $subtotal, ?string $guestEmail = null): DiscountCode
     {
         $normalized = strtoupper(trim($code));
 
@@ -32,7 +28,11 @@ class DiscountService
             throw new \InvalidArgumentException('Este código ya no se puede usar.');
         }
 
-        if ($discount->isMaxUsesPerUserReached($userId)) {
+        if ($userId !== null && $discount->isMaxUsesPerUserReached($userId)) {
+            throw new \InvalidArgumentException('Ya has usado este código el máximo de veces.');
+        }
+
+        if ($userId === null && $guestEmail !== null && $discount->isMaxUsesPerEmailReached($guestEmail)) {
             throw new \InvalidArgumentException('Ya has usado este código el máximo de veces.');
         }
 

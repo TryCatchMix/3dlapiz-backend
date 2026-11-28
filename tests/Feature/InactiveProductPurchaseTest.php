@@ -80,11 +80,13 @@ class InactiveProductPurchaseTest extends TestCase
                 'email'        => 'cliente@example.com',
                 'address'      => 'Calle Falsa 123',
                 'city'         => 'Madrid',
+                'province'     => 'Madrid',
                 'postalCode'   => '28001',
                 'country_code' => 'ES',
                 'phone'        => '+34 600 000 000',
             ],
             'items' => [['product_id' => $product->id, 'quantity' => 1, 'variant' => 'painted']],
+            'terms_accepted' => true,
         ])
             ->assertStatus(422)
             ->assertJsonPath('error', "Producto no disponible: {$product->name}");

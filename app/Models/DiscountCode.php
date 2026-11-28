@@ -40,9 +40,20 @@ class DiscountCode extends Model
         return $this->uses()->where('user_id', $userId)->count();
     }
 
+    public function usesByEmail(string $email): int
+    {
+        return $this->uses()->where('email', strtolower(trim($email)))->count();
+    }
+
     public function isMaxUsesPerUserReached(string $userId): bool
     {
         return $this->max_uses_per_user !== null
             && $this->usesByUser($userId) >= $this->max_uses_per_user;
+    }
+
+    public function isMaxUsesPerEmailReached(string $email): bool
+    {
+        return $this->max_uses_per_user !== null
+            && $this->usesByEmail($email) >= $this->max_uses_per_user;
     }
 }

@@ -1,0 +1,17 @@
+[Unit]
+Description=3dlapiz queue worker (%i)
+After=network-online.target mysql.service
+Wants=network-online.target
+
+[Service]
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/%i-backend
+ExecStart=/usr/bin/php artisan queue:work database --sleep=3 --tries=3 --backoff=60 --max-time=3600
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=90
+
+[Install]
+WantedBy=multi-user.target

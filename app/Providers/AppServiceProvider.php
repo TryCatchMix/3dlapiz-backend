@@ -56,8 +56,18 @@ class AppServiceProvider extends ServiceProvider
         // ─── VALIDACIÓN DE CÓDIGO DE DESCUENTO ─────
         RateLimiter::for('discount-validate', function (Request $request) {
             return Limit::perMinute(10)->by(
-                'discount:' . (optional($request->user())->id ?: $request->ip())
+                'discount:' . (optional($request->user('sanctum'))->id ?: $request->ip())
             );
+        });
+
+        RateLimiter::for('checkout', function (Request $request) {
+            return Limit::perMinute(10)->by(
+                'checkout:' . (optional($request->user('sanctum'))->id ?: $request->ip())
+            );
+        });
+
+        RateLimiter::for('checkout-confirm', function (Request $request) {
+            return Limit::perMinute(30)->by('checkout-confirm:' . $request->ip());
         });
 
         // ─── API PÚBLICA ───────────────────────────
