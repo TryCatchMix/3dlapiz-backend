@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Password;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rules\Password as PasswordRule;
 use Illuminate\Auth\Events\Registered;
 
@@ -115,9 +116,16 @@ class AuthController extends Controller
             $request->only('email')
         );
 
-        return $status === Password::RESET_LINK_SENT
-            ? response()->json(['message' => __($status)])
-            : response()->json(['message' => __($status)], 400);
+        if ($status !== Password::RESET_LINK_SENT) {
+            Log::info('Password reset link not sent', [
+                'email' => $request->input('email'),
+                'status' => $status,
+            ]);
+        }
+
+        return response()->json([
+            'message' => 'Si el correo existe en nuestro sistema, recibirás un enlace para restablecer tu contraseña.',
+        ]);
     }
 
     public function resetPassword(Request $request): JsonResponse
@@ -141,6 +149,8 @@ class AuthController extends Controller
                 ])->setRememberToken(Str::random(60));
 
                 $user->save();
+
+                $user->tokens()->delete();
 
                 event(new PasswordReset($user));
             }

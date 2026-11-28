@@ -4,10 +4,11 @@ namespace App\Notifications;
 
 use App\Models\Order;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
-class OrderPaidCustomer extends Notification
+class OrderPaidCustomer extends Notification implements ShouldQueue
 {
     use Queueable;
 
@@ -20,16 +21,17 @@ class OrderPaidCustomer extends Notification
 
     public function toMail(object $notifiable): MailMessage
     {
-        $url = rtrim(config('app.frontend_url'), '/') . '/orders/' . $this->order->id;
-        $info = $this->order->shipping_info ?? [];
+        $this->order->loadMissing('items');
+
+        $orderUrl = rtrim(config('app.frontend_url'), '/') . '/orders/' . $this->order->id;
 
         return (new MailMessage)
-            ->subject("Hemos recibido tu pedido #{$this->order->order_number}")
-            ->greeting('¡Gracias por tu compra!')
-            ->line("Tu pedido **#{$this->order->order_number}** se ha registrado correctamente.")
-            ->line('**Total:** ' . number_format($this->order->total, 2, ',', '.') . ' €')
-            ->line('**Enviaremos a:** ' . ($info['fullName'] ?? '') . ', ' . ($info['address'] ?? '') . ', ' . ($info['city'] ?? '') . ' (' . ($info['country_code'] ?? '') . ')')
-            ->action('Ver mi pedido', $url)
-            ->line('Te enviaremos otro correo en cuanto el pedido salga del taller con su número de seguimiento.');
+            ->subject("Has comprado en 3dlapiz · Pedido #{$this->order->order_number}")
+            ->view('emails.order-confirmation', [
+                'order' => $this->order,
+                'customerName' => $notifiable->first_name ?? null,
+                'shipping' => $this->order->shipping_info ?? [],
+                'orderUrl' => $orderUrl,
+            ]);
     }
 }
